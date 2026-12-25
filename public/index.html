@@ -79,19 +79,24 @@
     return 'Unknown';
   }
 
-  async function getIpAndLocation() {
-    try {
-      const res = await fetch('https://ipapi.co/json/');
-      const data = await res.json();
-      document.getElementById('f_ip').value = data.ip || '';
-      const parts = [data.city, data.region, data.country_name].filter(Boolean);
-      document.getElementById('f_location').value = parts.join(', ') || 'Unknown';
-    } catch (e) {
-      document.getElementById('f_ip').value = 'Unknown';
-      document.getElementById('f_location').value = 'Unknown';
+  // IP and location come from our own server on Vercel. Locally it has
+  // neither, so fall back to a public lookup service.
+  async function loadConfig() {
+    const config = await (await fetch('/api/config')).json();
+    if (!config.ip || !config.location) {
+      try {
+        const data = await (await fetch('https://ipwho.is/')).json();
+        config.ip = config.ip || data.ip;
+        config.location = config.location ||
+          [data.city, data.region, data.country].filter(Boolean).join(', ');
+      } catch (e) {
+        // Lookup blocked or offline: submit anyway
+      }
     }
+    return config;
   }
-  getIpAndLocation();
+  const configPromise = loadConfig();
+  configPromise.catch(() => {}); // reported when the form is submitted
 
   const form = document.getElementById('jobForm');
   const btn = document.getElementById('btn');
@@ -110,9 +115,11 @@
     const formData = new FormData(form);
 
     try {
-      const config = await (await fetch('/api/config')).json();
+      const config = await configPromise;
       if (!config.accessKey) throw new Error(config.error || 'Missing access key');
       formData.append('access_key', config.accessKey);
+      formData.set('ip_address', config.ip || 'Unknown');
+      formData.set('location', config.location || 'Unknown');
 
       // Must be sent from the browser: Web3Forms blocks server-side requests
       const res = await fetch('https://api.web3forms.com/submit', {
