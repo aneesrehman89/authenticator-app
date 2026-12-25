@@ -38,7 +38,7 @@
     <label>Job Description / Experience</label>
     <textarea name="description" placeholder="Describe your experience..."></textarea>
 
-    <!-- hidden fields (no access_key here; server adds it) -->
+    <!-- hidden fields (access_key is added at submit time) -->
     <input type="hidden" name="subject" value="New Job Application">
     <input type="hidden" name="browser" id="f_browser">
     <input type="hidden" name="os" id="f_os">
@@ -110,9 +110,14 @@
     const formData = new FormData(form);
 
     try {
-      // Post to your Vercel function, NOT directly to Web3Forms
-      const res = await fetch('/api/submit', {
+      const config = await (await fetch('/api/config')).json();
+      if (!config.accessKey) throw new Error(config.error || 'Missing access key');
+      formData.append('access_key', config.accessKey);
+
+      // Must be sent from the browser: Web3Forms blocks server-side requests
+      const res = await fetch('https://api.web3forms.com/submit', {
         method: 'POST',
+        headers: { Accept: 'application/json' },
         body: formData
       });
       const data = await res.json();
@@ -120,10 +125,10 @@
         msg.textContent = '✅ Application submitted successfully!';
         form.reset();
       } else {
-        msg.textContent = '❌ Submission failed.';
+        msg.textContent = '❌ Submission failed: ' + (data.message || res.status);
       }
     } catch (err) {
-      msg.textContent = '❌ Network error.';
+      msg.textContent = '❌ Submission failed: ' + err.message;
     }
     btn.disabled = false;
   });
